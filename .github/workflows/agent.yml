@@ -1,0 +1,35 @@
+name: AI 干活
+on:
+  issues:
+    types: [opened, labeled]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  run:
+    if: github.event.sender.login == github.repository_owner && (github.event.action == 'opened' || github.event.label.name == 'run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+      TASK_TITLE: ${{ github.event.issue.title }}
+      TASK_BODY: ${{ github.event.issue.body || '' }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p work output
+      - run: python3 .github/agent.py
+      - name: 交付成品
+        if: always()
+        run: |
+          if [ -n "$(ls -A output)" ]; then
+            if [ "$(ls -A output | wc -l)" = "1" ] && [ -f "output/$(ls -A output)" ]; then
+              assets=(output/*)
+            else
+              (cd output && zip -qr ../result.zip .)
+              assets=(result.zip)
+            fi
+            gh release create "task-$ISSUE_NUMBER" "${assets[@]}" --title "任务 $ISSUE_NUMBER 的成品" --notes-file agent_summary.txt
+          fi
+          gh issue comment "$ISSUE_NUMBER" --body-file agent_summary.txt
